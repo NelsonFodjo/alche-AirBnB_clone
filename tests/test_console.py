@@ -1,6 +1,5 @@
 #!/usr/bin/python3
 """Defines unit tests for console.py."""
-import os
 import unittest
 from io import StringIO
 from unittest.mock import patch
@@ -23,7 +22,7 @@ class TestConsole(unittest.TestCase):
     ]
 
     def setUp(self):
-        """Reset storage before each test without touching disk."""
+        """Reset storage before each test without disk I/O."""
         FileStorage._FileStorage__objects.clear()
         self._orig_save = FileStorage.save
         self._orig_reload = FileStorage.reload
@@ -169,19 +168,22 @@ class TestConsole(unittest.TestCase):
     def test_dot_count(self):
         """Test <Class>.count() for all classes."""
         for cls in self.CLASSES:
-            self.assertEqual(self._run("{}.count()".format(cls)).strip(), "0")
+            self.assertEqual(
+                self._run("{}.count()".format(cls)).strip(), "0"
+            )
             self._run("create {}".format(cls))
-            self.assertEqual(self._run("{}.count()".format(cls)).strip(), "1")
+            self.assertEqual(
+                self._run("{}.count()".format(cls)).strip(), "1"
+            )
 
     def test_dot_show(self):
         """Test <Class>.show(id) for all classes."""
         for cls in self.CLASSES:
             obj_id = self._run("create {}".format(cls)).strip()
-            self.assertIn(obj_id, self._run('{}.show("{}")'.format(cls, obj_id)))
-            self.assertEqual(
-                self._run('{}.show("missing")'.format(cls)).strip(),
-                "** no instance found **"
-            )
+            cmd = '{}.show("{}")'.format(cls, obj_id)
+            self.assertIn(obj_id, self._run(cmd))
+            err = self._run('{}.show("missing")'.format(cls)).strip()
+            self.assertEqual(err, "** no instance found **")
 
     def test_dot_destroy(self):
         """Test <Class>.destroy(id) for all classes."""
@@ -189,32 +191,28 @@ class TestConsole(unittest.TestCase):
             obj_id = self._run("create {}".format(cls)).strip()
             self._run('{}.destroy("{}")'.format(cls, obj_id))
             self.assertNotIn("{}.{}".format(cls, obj_id), storage.all())
-            self.assertEqual(
-                self._run('{}.destroy("missing")'.format(cls)).strip(),
-                "** no instance found **"
-            )
+            err = self._run('{}.destroy("missing")'.format(cls)).strip()
+            self.assertEqual(err, "** no instance found **")
 
     def test_dot_update_attr_value(self):
         """Test <Class>.update(id, attr, val) for all classes."""
         for cls in self.CLASSES:
             obj_id = self._run("create {}".format(cls)).strip()
-            self._run(
-                '{}.update("{}", "first_name", "Betty")'.format(cls, obj_id)
+            cmd = '{}.update("{}", "first_name", "Betty")'.format(
+                cls, obj_id
             )
-            self.assertEqual(
-                storage.all()["{}.{}".format(cls, obj_id)].first_name,
-                "Betty"
-            )
+            self._run(cmd)
+            key = "{}.{}".format(cls, obj_id)
+            self.assertEqual(storage.all()[key].first_name, "Betty")
 
     def test_dot_update_dict(self):
         """Test <Class>.update(id, dict) for all classes."""
         for cls in self.CLASSES:
             obj_id = self._run("create {}".format(cls)).strip()
-            self._run(
-                '{}.update("{}", {{"first_name": "John", "age": 89}})'.format(
-                    cls, obj_id
-                )
+            cmd = '{}.update("{}", {{"first_name": "John", "age": 89}})'.format(
+                cls, obj_id
             )
+            self._run(cmd)
             obj = storage.all()["{}.{}".format(cls, obj_id)]
             self.assertEqual(obj.first_name, "John")
             self.assertEqual(obj.age, 89)
