@@ -17,16 +17,6 @@ class FileStorage:
     __file_path = "file.json"
     __objects = {}
 
-    CLASSES = {
-        "BaseModel": BaseModel,
-        "User": User,
-        "State": State,
-        "City": City,
-        "Amenity": Amenity,
-        "Place": Place,
-        "Review": Review,
-    }
-
     def all(self):
         """Return the dictionary __objects."""
         return self.__objects
@@ -53,9 +43,19 @@ class FileStorage:
                 data = json.load(f)
         except (json.JSONDecodeError, OSError):
             return
-        self.__objects = {}
+
+        classes = {
+            "BaseModel": BaseModel,
+            "User": User,
+            "State": State,
+            "City": City,
+            "Amenity": Amenity,
+            "Place": Place,
+            "Review": Review,
+        }
+        self.__objects.clear()
         for key, obj_dict in data.items():
             cls_name = obj_dict.get("__class__")
-            cls = self.CLASSES.get(cls_name)
+            cls = classes.get(cls_name)
             if cls is not None:
                 self.__objects[key] = cls(**obj_dict)
