@@ -1,6 +1,8 @@
 #!/usr/bin/python3
 """Defines the HBNBCommand command interpreter."""
+import ast
 import cmd
+import re
 import shlex
 from models import storage
 from models.base_model import BaseModel
@@ -38,6 +40,29 @@ class HBNBCommand(cmd.Cmd):
         """EOF command to exit the program."""
         print()
         return True
+
+    def _apply_update(self, obj, attr_name, raw_val):
+        """Cast and set a single attribute on an instance."""
+        if attr_name in ("id", "created_at", "updated_at"):
+            return
+
+        if hasattr(obj, attr_name):
+            attr_type = type(getattr(obj, attr_name))
+            if attr_type is not str and not isinstance(raw_val, (int, float)):
+                try:
+                    raw_val = attr_type(raw_val)
+                except (ValueError, TypeError):
+                    pass
+        elif not isinstance(raw_val, (int, float)):
+            try:
+                raw_val = int(raw_val)
+            except ValueError:
+                try:
+                    raw_val = float(raw_val)
+                except ValueError:
+                    pass
+
+        setattr(obj, attr_name, raw_val)
 
     def do_create(self, arg):
         """Create a new instance of a class, save it, and print its id."""
@@ -110,6 +135,22 @@ class HBNBCommand(cmd.Cmd):
             if obj.__class__.__name__ == cls_name
         ])
 
+    def do_count(self, arg):
+        """Count the number of instances of a given class."""
+        args = shlex.split(arg)
+        if not args:
+            print("** class name missing **")
+            return
+        cls_name = args[0]
+        if cls_name not in self.CLASSES:
+            print("** class doesn't exist **")
+            return
+        count = sum(
+            1 for obj in storage.all().values()
+            if obj.__class__.__name__ == cls_name
+        )
+        print(count)
+
     def do_update(self, arg):
         """Update an instance attribute by class name, id, attr, and value."""
         args = shlex.split(arg)
@@ -135,29 +176,75 @@ class HBNBCommand(cmd.Cmd):
             print("** value missing **")
             return
 
-        attr_name = args[2]
-        raw_val = args[3]
-        if attr_name in ("id", "created_at", "updated_at"):
+        self._apply_update(obj, args[2], args[3])
+        obj.save()
+
+    def default(self, line):
+        """Parse <class name>.<method>(<args>) syntax."""
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\.([a-z_]+)\((.*)\)$",
+                         line.strip())
+        if not match:
+            super().default(line)
             return
 
-        if hasattr(obj, attr_name):
-            attr_type = type(getattr(obj, attr_name))
-            if attr_type is not str:
-                try:
-                    raw_val = attr_type(raw_val)
-                except (ValueError, TypeError):
-                    pass
+        cls_name, method, raw_args = match.groups()
+        if method == "all":
+            self.do_all(cls_name)
+        elif method == "count":
+            self.do_count(cls_name)
+        elif method == "show":
+            obj_id = raw_args.strip().strip('"').strip("'")
+            self.do_show("{} {}".format(cls_name, obj_id))
+        elif method == "destroy":
+            obj_id = raw_args.strip().strip('"').strip("'")
+            self.do_destroy("{} {}".format(cls_name, obj_id))
+        elif method == "update":
+            self._handle_dot_update(cls_name, raw_args)
         else:
-            try:
-                raw_val = int(raw_val)
-            except ValueError:
-                try:
-                    raw_val = float(raw_val)
-                except ValueError:
-                    pass
+            super().default(line)
 
-        setattr(obj, attr_name, raw_val)
-        obj.save()
+    def _handle_dot_update(self, cls_name, raw_args):
+        """Handle <Class>.update(<id>, ...) calls including dict syntax."""
+        dict_match = re.match(
+            r'^["\']?([^,"\']+)["\']?\s*,\s*(\{.*\})\s*$',
+            raw_args.strip()
+        )
+        if dict_match:
+            obj_id, dict_str = dict_match.groups()
+            if cls_name not in self.CLASSES:
+                print("** class doesn't exist **")
+                return
+            key = "{}.{}".format(cls_name, obj_id.strip())
+            obj = storage.all().get(key)
+            if obj is None:
+                print("** no instance found **")
+                return
+            try:
+                updates = ast.literal_eval(dict_str)
+            except (ValueError, SyntaxError):
+                return
+            if isinstance(updates, dict):
+                for attr_name, val in updates.items():
+                    self._apply_update(obj, str(attr_name), val)
+                obj.save()
+            return
+
+        parts = [p.strip() for p in raw_args.split(",")]
+        if not parts or parts[0] == "":
+            self.do_update(cls_name)
+            return
+        obj_id = parts[0].strip('"').strip("'")
+        if len(parts) < 2 or parts[1] == "":
+            self.do_update("{} {}".format(cls_name, obj_id))
+            return
+        attr_name = parts[1].strip('"').strip("'")
+        if len(parts) < 3 or parts[2] == "":
+            self.do_update("{} {} {}".format(cls_name, obj_id, attr_name))
+            return
+        attr_val = parts[2].strip('"').strip("'")
+        self.do_update(
+            '{} {} {} "{}"'.format(cls_name, obj_id, attr_name, attr_val)
+        )
 
 
 if __name__ == "__main__":
